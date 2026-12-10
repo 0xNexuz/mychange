@@ -7,6 +7,8 @@ export interface ParseResult {
   skipped: number
   /** How the input was read, for display */
   format: string
+  /** Layout notes for debugging the reader, with names and long numbers hidden */
+  report?: string[]
 }
 
 function splitLine(line: string, delimiter: string): string[] {

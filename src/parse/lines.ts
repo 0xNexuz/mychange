@@ -9,6 +9,7 @@
 import type { Direction, Txn } from '../core/types'
 import { leadingDate, looksLikeAmount, parseMoney } from '../core/money'
 import type { ParseResult } from './csv'
+import { maskNarration } from '../core/mask'
 
 export interface Cell {
   /** Left edge */
@@ -63,7 +64,26 @@ function nearest(right: number, cols: Columns): keyof Columns | null {
   return bestDistance <= 60 ? best : null
 }
 
+/** One line of the page as the reader saw it: each cell's right edge and text, names and long numbers hidden. */
+function describe(line: Line, index: number): string {
+  const cells = line.cells.map((c) => {
+    const text = looksLikeAmount(c.text) || leadingDate(c.text) ? c.text : maskNarration(c.text.replace(/\d{7,}/g, (m) => '#'.repeat(m.length)))
+    return `${Math.round(c.right)}:${text}`
+  })
+  return `L${index} p${line.page} y${line.y === undefined ? '?' : Math.round(line.y)} | ${cells.join(' | ')}`
+}
+
 export function linesToTxns(lines: Line[]): ParseResult | null {
+  const report: string[] = []
+  const note = (index: number, tag: string) => {
+    if (report.length > 700) return
+    for (let j = Math.max(0, index - 2); j <= Math.min(lines.length - 1, index + 2); j++) {
+      report.push(`${j === index ? tag : '      '} ${describe(lines[j], j)}`)
+    }
+    report.push('')
+  }
+  let sampled = 0
+  let oddDuty = 0
   let cols: Columns | null = null
   const txns: Txn[] = []
   let skipped = 0
@@ -104,6 +124,7 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
     const line = lines[index]
     const header = findColumns(line)
     if (header) {
+      if (!cols) report.push(`HEADER ${JSON.stringify(header)}`, `       ${describe(line, index)}`, '')
       cols = header
       current = null
       prefix = ''
@@ -165,6 +186,7 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
     if (balance !== undefined) previousBalance = balance
     if (amount === null || amount === 0 || direction === null) {
       skipped++
+      if (skipped <= 60) note(index, 'SKIP  ')
       current = null
       continue
     }
@@ -194,9 +216,17 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
       narration = `${prefix} ${narration}`.trim()
       prefix = ''
     }
+    if (sampled < 12) {
+      sampled++
+      note(index, 'OK    ')
+    }
+    if (/stamp\s*dut/i.test(narration) && amount !== 5000 && oddDuty < 25) {
+      oddDuty++
+      note(index, 'DUTY? ')
+    }
     current = { id: txns.length, date: dated.date, time, narration, amount, direction, balance }
     txns.push(current)
   }
   if (txns.length === 0) return null
-  return { txns, skipped, format: 'PDF statement' }
+  return { txns, skipped, format: 'PDF statement', report }
 }

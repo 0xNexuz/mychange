@@ -25,7 +25,7 @@ import {
 const LINK_WINDOW = 6
 
 /** Moves between the customer's own pockets (savings sweeps). Never a third-party transfer. */
-const INTERNAL = /owealth|auto\s?-?save|savings? (deposit|withdrawal|top\s?-?up)|fixed (deposit|savings)|safe\s?lock|target savings|spend\s?(&|and)\s?save|piggy/i
+export const INTERNAL = /owealth|auto\s?-?save|savings? (deposit|withdrawal|top\s?-?up)|fixed (deposit|savings)|safe\s?lock|target savings|spend\s?(&|and)\s?save|piggy/i
 const NOT_A_TRANSFER = /\b(pos|atm|airtime|data|web purchase|card purchase|cash wd)\b|owealth|auto\s?-?save|savings? (deposit|withdrawal)|safe\s?lock/i
 const ATM_WITHDRAWAL = /\b(atm|cash wd|cash withdrawal|wdl|withdrawal)\b/i
 
@@ -507,9 +507,12 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         excess: txn.amount,
         rule: STAMP_DUTY_RULE,
         parent: debit?.txn,
-        reason: debit
-          ? `No payment of ₦10,000 or more on that day or the day either side that this duty could belong to. The nearest payment is ${formatNaira(debit.txn.amount)}.`
-          : 'No payment of ₦10,000 or more on that day or the day either side that this duty could belong to.',
+        reason:
+          debit && debit.txn.amount >= STAMP_DUTY_THRESHOLD
+            ? 'More stamp duties around that day than payments of ₦10,000 or more: every qualifying payment is already matched to another duty.'
+            : debit
+              ? `No payment of ₦10,000 or more on that day or the day either side that this duty could belong to. The nearest payment is ${formatNaira(debit.txn.amount)}.`
+              : 'No payment of ₦10,000 or more on that day or the day either side that this duty could belong to.',
       })
     }
   }

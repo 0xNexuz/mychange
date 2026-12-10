@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { audit } from './core/audit'
 import { CATEGORY_LABEL } from './core/classify'
 import { buildLetter, CBN_COMPLAINT_EMAIL } from './core/letter'
+import { buildReport } from './core/report'
 import { maskNarration } from './core/mask'
 import { formatDate, formatNaira } from './core/money'
 import { SOURCE_LINKS } from './core/rules'
@@ -616,9 +617,24 @@ function Result(props: {
           </div>
           {loaded.parsed.skipped > 0 && (
             <p className="hint">
-              {loaded.parsed.skipped} {loaded.parsed.skipped === 1 ? 'row' : 'rows'} could not be read and {loaded.parsed.skipped === 1 ? 'was' : 'were'} left out.
+              {loaded.parsed.skipped} {loaded.parsed.skipped === 1 ? 'row' : 'rows'} could not be read and {loaded.parsed.skipped === 1 ? 'was' : 'were'} left out, so
+              a flag may be missing its matching payment.
             </p>
           )}
+          <button
+            className="link report-link"
+            onClick={() => {
+              const text = buildReport(loaded.txns, result, loaded.parsed.skipped, loaded.parsed.format, loaded.parsed.report)
+              const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+              const a = document.createElement('a')
+              a.href = url
+              a.download = 'mychange-reader-report.txt'
+              a.click()
+              URL.revokeObjectURL(url)
+            }}
+          >
+            Result looks wrong? Download a reader report (names hidden)
+          </button>
         </article>
 
         <label className="mfb">
