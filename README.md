@@ -27,6 +27,7 @@ Built solo for **Zura Hack: Beta Edition** (7–20 December 2026). All code in t
 - [Run it](#run-it)
 - [Project layout](#project-layout)
 - [Credits](#credits)
+- [Licence](#licence)
 
 ## Why it exists
 
@@ -181,3 +182,7 @@ To add or correct a rule, edit `src/core/rules.ts` and add a test in `src/core/a
 - **Hosting:** Vercel.
 
 Made by Eleazar Ekhosu ([@magnuskrypt](https://x.com/magnuskrypt)).
+
+## Licence
+
+[MIT](LICENSE). Free to use, change and share.
