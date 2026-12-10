@@ -24,6 +24,12 @@ Bank-charge auditor: statement in, per-charge verdicts against CBN 2026 rules, c
 ## Update (10 Dec 2026, owner's re-run)
 - Owner confirmed on the live site that his real wallet statement now reads correctly (descriptions, recipient accounts). Result: 184 stamp duties, 164 matched as tax, 20 flagged (no ₦10,000+ payment within a day). The 20 have not been spot-checked against the PDF by hand; unread-row count not reported.
 
+## Update (10 Dec 2026, reader report from the real statement)
+- Owner sent the names-hidden reader report for his 5,935-row wallet statement. It showed the reader skipped 133 rows and overwrote credit amounts with balances: balance figures were being assigned to the credit column. All 20 stamp-duty flags traced to skipped transfers.
+- Fixes: rows that print a dash in an empty column are read as three slots (debit, credit, balance); a description line at the foot of a page goes to the row starting the next page; "Transfer to POS ..." counts as a transfer.
+- New check from the same report: a "VAT on Transfer Fee" line within 3 seconds of a transfer of ₦5,000 or less after 1 May 2026 is flagged (CBN Guide 2026 s.7.2.2). The fee is counted only when the transfer amount visibly carries it; otherwise only the VAT.
+- Not yet re-run by the owner on the fixed build.
+
 ## Next actions
 1. Run 3–5 real 2026 statements through it (redact names if wanted). Fix the parser per bank; record which banks are verified.
 2. If real statements rarely flag, lead the pitch with "charges explained and avoidable".

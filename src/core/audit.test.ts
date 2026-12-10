@@ -139,6 +139,25 @@ describe('transfer fees', () => {
   })
 })
 
+describe('fee shown only by its VAT line', () => {
+  const at = (txn: Txn, time: string): Txn => ({ ...txn, time })
+  it('flags the implied fee on a transfer of ₦5,000 or less after 1 May 2026', () => {
+    const r = audit([at(t('2026-06-01', 'Transfer to POS SHOP', 2609.3), '23:05:54'), at(t('2026-06-01', 'VAT on Transfer Fee', 0.7), '23:05:55')])
+    expect(r.findings.map((f) => [f.category, f.verdict, f.excess])).toEqual([['transfer_fee', 'not_allowed', naira(10)]])
+  })
+  it('counts only the VAT when the fee itself is not visible in the transfer amount', () => {
+    const r = audit([at(t('2026-06-02', 'Transfer to ADA', 5000), '16:37:30'), at(t('2026-06-02', 'VAT on Transfer Fee', 0.7), '16:37:31')])
+    expect(r.findings.map((f) => [f.verdict, f.excess])).toEqual([['not_allowed', naira(0.7)]])
+  })
+  it('leaves it as tax before 1 May 2026, on larger transfers, and without a time match', () => {
+    const before = audit([at(t('2026-04-28', 'Transfer to SHOP', 409.3), '20:16:28'), at(t('2026-04-28', 'VAT on Transfer Fee', 0.7), '20:16:29')])
+    const larger = audit([at(t('2026-06-12', 'Transfer to ADA', 33000), '19:05:41'), at(t('2026-06-12', 'VAT on Transfer Fee', 0.7), '19:05:42')])
+    const noTime = audit([t('2026-06-01', 'Transfer to SHOP', 2609.3), t('2026-06-01', 'VAT on Transfer Fee', 0.7)])
+    const apart = audit([at(t('2026-06-01', 'Transfer to SHOP', 2609.3), '10:00:00'), at(t('2026-06-01', 'VAT on Transfer Fee', 0.7), '23:05:55')])
+    for (const r of [before, larger, noTime, apart]) expect(r.findings.map((f) => f.verdict)).toEqual(['tax'])
+  })
+})
+
 describe('stamp duty', () => {
   it('is a tax on a sender transfer of ₦10,000 or more', () => {
     expect(verdicts([t('2026-02-01', 'TRF TO BOLA', 10000), t('2026-02-01', 'STAMP DUTY', 50)])).toEqual([['stamp_duty', 'tax', 0]])

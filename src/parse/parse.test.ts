@@ -110,4 +110,37 @@ describe('wallet statement layout (time, value date, reference columns)', () => 
       'OWealth Withdrawal(Transaction Payment) Mobile',
     ])
   })
+  it('reads debit, credit and balance from the three dash-or-amount slots (rows from a real layout)', () => {
+    const row = (y: number, when: string, desc: string | null, a: [string, number], b: [string, number], bal: [string, number]): Line => ({
+      page: 1,
+      y,
+      cells: cells([when, 118], ['02 Feb 2026', 157], ...(desc ? [[desc, 230] as [string, number]] : []), a, b, bal, ['Mobile', 436]),
+    })
+    const real: Line[] = [
+      lines[0],
+      // debit with a non-zero balance: used to be skipped
+      row(700, '02 Feb 2026 13:47:56', null, ['2,400.00', 323], ['--', 348], ['2,800.00', 399]),
+      // credit whose balance differs: the credit used to be overwritten by the balance
+      row(680, '02 Feb 2026 16:11:57', 'Transfer from X', ['--', 310], ['33,000.00', 364], ['33,016.16', 399]),
+      row(660, '02 Feb 2026 16:12:20', 'Stamp Duty', ['50.00', 317], ['--', 348], ['32,966.16', 401]),
+      row(640, '02 Feb 2026 16:12:30', 'VAT on Transfer Fee', ['0.70', 314], ['--', 348], ['0.00', 390]),
+    ]
+    const r = linesToTxns(real)!
+    expect(r.skipped).toBe(0)
+    expect(r.txns.map((t) => [t.direction, t.amount, t.balance])).toEqual([
+      ['debit', naira(2400), naira(2800)],
+      ['credit', naira(33000), naira(33016.16)],
+      ['debit', naira(50), naira(32966.16)],
+      ['debit', naira(0.7), 0],
+    ])
+  })
+  it('gives a description line at the foot of a page to the row that starts the next page', () => {
+    const r = linesToTxns([
+      lines[0],
+      { page: 1, y: 74, cells: cells(['27 May 2026 20:59:16', 118], ['27 May 2026', 157], ['OWealth Withdrawal', 263], ['--', 310], ['1,000.00', 360], ['1,000.00', 398], ['Mobile', 436]) },
+      { page: 1, y: 52, cells: cells(['Transfer to ADA NWOSU', 287]) },
+      { page: 2, y: 749, cells: cells(['27 May 2026 22:30:18', 118], ['27 May 2026', 157], ['15,009.30', 325], ['--', 348], ['0.70', 390], ['Mobile', 436]) },
+    ])!
+    expect(r.txns.map((t) => t.narration)).toEqual(['OWealth Withdrawal Mobile', 'Transfer to ADA NWOSU Mobile'])
+  })
 })

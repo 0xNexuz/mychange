@@ -8,6 +8,7 @@ import {
   STAMP_DUTY,
   STAMP_DUTY_RULE,
   STAMP_DUTY_THRESHOLD,
+  VAT_RATE,
   STATEMENT_RULE,
   TOKEN_RULE,
   accountMaintenanceRate,
@@ -27,6 +28,12 @@ const LINK_WINDOW = 6
 /** Moves between the customer's own pockets (savings sweeps). Never a third-party transfer. */
 export const INTERNAL = /owealth|auto\s?-?save|savings? (deposit|withdrawal|top\s?-?up)|fixed (deposit|savings)|safe\s?lock|target savings|spend\s?(&|and)\s?save|piggy/i
 const NOT_A_TRANSFER = /\b(pos|atm|airtime|data|web purchase|card purchase|cash wd)\b|owealth|auto\s?-?save|savings? (deposit|withdrawal)|safe\s?lock/i
+/** A payment that could be an electronic transfer: says so, or at least is not a card, ATM or airtime line. */
+function looksLikeTransfer(narration: string): boolean {
+  if (INTERNAL.test(narration)) return false
+  return /\b(transfer|trf|tfr|nip)\b/i.test(narration) || !NOT_A_TRANSFER.test(narration)
+}
+
 const ATM_WITHDRAWAL = /\b(atm|cash wd|cash withdrawal|wdl|withdrawal)\b/i
 
 interface Indexed {
@@ -71,6 +78,7 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
     }
   }
   const maintenanceByMonth = new Map<string, Indexed[]>()
+  const clock = (t: Txn) => (t.time ? Number(t.time.slice(0, 2)) * 3600 + Number(t.time.slice(3, 5)) * 60 + Number(t.time.slice(6, 8)) : null)
   const duties: Indexed[] = []
 
   for (const r of rows) {
@@ -93,7 +101,7 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         const candidates = neighbours(
           rows,
           r.index,
-          (c) => c.txn.direction === 'debit' && !NOT_A_TRANSFER.test(c.txn.narration) && !claimed.transfer_fee.has(c.index),
+          (c) => c.txn.direction === 'debit' && looksLikeTransfer(c.txn.narration) && !claimed.transfer_fee.has(c.index),
         )
         if (candidates.length === 0) {
           const { cap, rule } = maxTransferFeeCap(txn.date, options.institution)
@@ -169,7 +177,53 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         duties.push(r)
         break
 
-      case 'vat':
+      case 'vat': {
+        // "VAT on Transfer Fee" one or two seconds after a transfer shows a fee was charged
+        // on that transfer, even when the fee itself is folded into the transfer amount.
+        const at = clock(txn)
+        if (at !== null && /transfer|nip|trf/i.test(txn.narration)) {
+          const parent = neighbours(rows, r.index, (c) => {
+            const t = clock(c.txn)
+            return c.txn.direction === 'debit' && looksLikeTransfer(c.txn.narration) && t !== null && Math.abs(t - at) <= 3
+          })[0]
+          if (parent) {
+            // VAT is 7.5% of the fee; fees are priced in 10-kobo steps.
+            const fee = Math.round(txn.amount / VAT_RATE / 10) * 10
+            // The fee is taken as charged only when the statement shows it: the transfer
+            // amount carries the fee's odd kobo (e.g. 2,609.30 = 2,600 + 9.30).
+            const embedded = fee % 100 !== 0 && parent.txn.amount % 100 === fee % 100
+            const sent = parent.txn.amount - (embedded ? fee : 0)
+            const { cap, rule } = transferFeeCap(sent, txn.date, options.institution)
+            if (cap === 0) {
+              findings.push({
+                txn,
+                category: 'transfer_fee',
+                verdict: 'not_allowed',
+                allowed: 0,
+                excess: txn.amount + (embedded ? fee : 0),
+                rule,
+                parent: parent.txn,
+                reason: embedded
+                  ? `Your ${formatNaira(sent)} transfer went out as ${formatNaira(parent.txn.amount, { decimals: true })}: a ${formatNaira(fee, { decimals: true })} fee plus this VAT. A transfer of ₦5,000 or less should carry no fee from 1 May 2026.`
+                  : `VAT on a transfer fee for a ${formatNaira(sent)} transfer. A transfer of ₦5,000 or less should carry no fee from 1 May 2026, so there should be no fee to tax.`,
+              })
+              break
+            }
+            if (embedded && fee > cap) {
+              findings.push({
+                txn,
+                category: 'transfer_fee',
+                verdict: 'over',
+                allowed: withVat(cap),
+                excess: fee + txn.amount - withVat(cap),
+                rule,
+                parent: parent.txn,
+                reason: `VAT on a transfer fee for a ${formatNaira(sent)} transfer implies a fee of about ${formatNaira(fee, { decimals: true })}; the cap is ${formatNaira(cap)} plus VAT.`,
+              })
+              break
+            }
+          }
+        }
         findings.push({
           txn,
           category,
@@ -178,6 +232,7 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
           reason: 'Value added tax (7.5%) that banks collect on their fees.',
         })
         break
+      }
 
       case 'sms_alert':
         findings.push({
@@ -405,7 +460,7 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
   // day, not by position: a duty is accepted when the same day (or, failing that, the day
   // either side) has a payment of ₦10,000 or more that no other duty has already used.
   // It is flagged only when no such payment exists.
-  const seconds = (t: Txn) => (t.time ? Number(t.time.slice(0, 2)) * 3600 + Number(t.time.slice(3, 5)) * 60 + Number(t.time.slice(6, 8)) : null)
+  const seconds = clock
   const shiftDate = (date: string, days: number) => {
     const d = new Date(`${date}T00:00:00Z`)
     d.setUTCDate(d.getUTCDate() + days)

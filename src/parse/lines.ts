@@ -104,7 +104,23 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
         break
       }
     }
-    if (next < 0 || lines[next].y === undefined) return false
+    let prevOnPage = -1
+    for (let j = i - 1; j >= 0 && lines[j].page === lines[i].page; j--) {
+      if (findColumns(lines[j])) break
+      if (isDated[j]) {
+        prevOnPage = j
+        break
+      }
+    }
+    if (next < 0) {
+      // Last loose line on a page. A line trailing its own row sits close under it; one
+      // that sits a full row lower is the first line of a row that starts the next page.
+      const nextLine = lines[i + 1]
+      const startsNextPage = nextLine !== undefined && nextLine.page === lines[i].page + 1 && isDated[i + 1]
+      const prevY = prevOnPage >= 0 ? lines[prevOnPage].y : undefined
+      return startsNextPage && prevY !== undefined && Math.abs(y - prevY) > 16
+    }
+    if (lines[next].y === undefined) return false
     const toNext = Math.abs(y - (lines[next].y as number))
     if (toNext > 16) return false
     let prev = -1
@@ -156,7 +172,19 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
     let balance: number | undefined
     let loose: number | null = null
     let looseSigned: number | null = null
-    for (const cell of money) {
+    // Statements that print a dash in an empty column give three slots in order:
+    // debit, credit, balance. That is read directly; no guessing by position.
+    const slots = line.cells.filter((c) => looksLikeAmount(c.text) || /^[-\u2013\u2014]{1,3}$/.test(c.text.trim()))
+    const slotted = slots.length === 3 && slots.some((c) => !looksLikeAmount(c.text)) && looksLikeAmount(slots[2].text)
+    if (slotted) {
+      const value = (c: Cell) => (looksLikeAmount(c.text) ? parseMoney(c.text) : null)
+      const d = value(slots[0])
+      const c = value(slots[1])
+      debit = d === null ? null : Math.abs(d)
+      credit = c === null ? null : Math.abs(c)
+      balance = value(slots[2]) ?? undefined
+    }
+    for (const cell of slotted ? [] : money) {
       const value = parseMoney(cell.text)
       if (value === null) continue
       const column = cols ? nearest(cell.right, cols) : null
