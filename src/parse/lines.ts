@@ -19,6 +19,8 @@ export interface Cell {
 }
 export interface Line {
   page: number
+  /** Baseline position on the page (PDF units, larger is higher), when known */
+  y?: number
   cells: Cell[]
 }
 
@@ -68,24 +70,57 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
   let previousBalance: number | undefined
   let current: Txn | null = null
 
-  for (const line of lines) {
+  // Descriptions that wrap are sometimes centred on their row, so part of the text sits
+  // on a line above the dated line. A loose line belongs to whichever dated row is nearer.
+  const isDated = lines.map((l) => !findColumns(l) && leadingDate(l.cells.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim()) !== null)
+  const belongsToNext = (i: number): boolean => {
+    const y = lines[i].y
+    if (y === undefined) return false
+    let next = -1
+    for (let j = i + 1; j < lines.length && lines[j].page === lines[i].page; j++) {
+      if (findColumns(lines[j])) break
+      if (isDated[j]) {
+        next = j
+        break
+      }
+    }
+    if (next < 0 || lines[next].y === undefined) return false
+    const toNext = Math.abs(y - (lines[next].y as number))
+    if (toNext > 16) return false
+    let prev = -1
+    for (let j = i - 1; j >= 0 && lines[j].page === lines[i].page; j--) {
+      if (findColumns(lines[j])) break
+      if (isDated[j]) {
+        prev = j
+        break
+      }
+    }
+    if (prev < 0 || lines[prev].y === undefined) return true
+    return toNext < Math.abs(y - (lines[prev].y as number))
+  }
+  let prefix = ''
+
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
     const header = findColumns(line)
     if (header) {
       cols = header
       current = null
+      prefix = ''
       continue
     }
     const text = line.cells.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim()
     const dated = leadingDate(text)
     if (!dated) {
       // A line without a date continues the narration of the row above it.
-      if (current && text && !/page \d+|opening balance|closing balance|total/i.test(text)) {
+      if (text && !/page \d+|opening balance|closing balance|total/i.test(text)) {
         const extra = line.cells
           .filter((c) => !looksLikeAmount(c.text) && !/^[\d\s-]+$/.test(c.text))
           .map((c) => c.text)
           .join(' ')
           .trim()
-        if (extra) current.narration = `${current.narration} ${extra}`.trim()
+        if (extra && belongsToNext(index)) prefix = `${prefix} ${extra}`.trim()
+        else if (extra && current) current.narration = `${current.narration} ${extra}`.trim()
       }
       continue
     }
@@ -155,6 +190,10 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
       .replace(/\s+/g, ' ')
       .trim()
 
+    if (prefix) {
+      narration = `${prefix} ${narration}`.trim()
+      prefix = ''
+    }
     current = { id: txns.length, date: dated.date, time, narration, amount, direction, balance }
     txns.push(current)
   }

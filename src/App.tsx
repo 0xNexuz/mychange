@@ -700,7 +700,10 @@ function Result(props: {
                         {f.allowed !== undefined && (
                           <div>
                             <dt>Most the rule allows</dt>
-                            <dd>{formatNaira(f.allowed, { decimals: true })} including VAT</dd>
+                            <dd>
+                              {formatNaira(f.allowed, { decimals: true })}
+                              {f.category === 'stamp_duty' ? '' : ' including VAT'}
+                            </dd>
                           </div>
                         )}
                         {f.rule && (

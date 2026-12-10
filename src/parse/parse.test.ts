@@ -92,4 +92,22 @@ describe('wallet statement layout (time, value date, reference columns)', () => 
     expect(r.txns[0]).toMatchObject({ date: '2026-02-06', time: '08:09:49', narration: 'Stamp Duty Mobile', amount: naira(50), direction: 'debit' })
     expect(r.txns[1]).toMatchObject({ time: '08:09:49', narration: 'OWealth Withdrawal(Transaction Payment) Mobile', amount: naira(50), direction: 'credit' })
   })
+  it('joins a description centred on its row: one line above the dated line, one below', () => {
+    const at = (y: number, l: Line): Line => ({ ...l, y })
+    const wrapped: Line[] = [
+      at(700, lines[0]),
+      at(680, lines[1]),
+      at(672, line(['92', 640])),
+      at(655, line(['Transfer to ADA NWOSU', 300])),
+      at(650, line(['06 Feb 2026 08:09:48', 90], ['06 Feb 2026', 160], ['10,000.00', 380], ['--', 440], ['50.00', 510], ['Mobile', 550], ['260206010201916839', 640])),
+      at(645, line(['Sample Bank | 0000000000', 300])),
+      at(620, lines[3]),
+    ]
+    const r = linesToTxns(wrapped)!
+    expect(r.txns.map((t) => t.narration)).toEqual([
+      'Stamp Duty Mobile',
+      'Transfer to ADA NWOSU Mobile Sample Bank | 0000000000',
+      'OWealth Withdrawal(Transaction Payment) Mobile',
+    ])
+  })
 })

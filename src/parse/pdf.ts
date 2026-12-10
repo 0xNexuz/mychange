@@ -43,7 +43,7 @@ export async function extractLines(doc: PdfDocument): Promise<Line[]> {
           cells.push({ x: item.x, right: item.right, text: item.text })
         }
       }
-      lines.push({ page: p, cells })
+      lines.push({ page: p, y: row.y, cells })
     }
   }
   return lines
