@@ -15,12 +15,11 @@ Bank-charge auditor: statement in, per-charge verdicts against CBN 2026 rules, c
 ## Update (10 Dec 2026, later)
 - Interface rebuilt as a collage "case board" from the owner's three references: pinned notes, red string drawn on scroll, halftone cut-outs (all original SVG drawings, no photos), hero collage whose numbered strips navigate to the matching step, exploded statement view with a particle "flow" view, coin burst on the result ticket. Reduced motion respected.
 - "Hide names and numbers" display toggle added for screen sharing.
-- Pushed to github.com/0xNexuz/mychange (main). Deployment to Vercel approved by the owner.
+- Pushed to github.com/0xNexuz/mychange (main). Deployed to Vercel (team xreyy's projects, project mychange): https://wheremychange.vercel.app, production from main.
 
 ## Next actions
 1. Run 3–5 real 2026 statements through it (redact names if wanted). Fix the parser per bank; record which banks are verified.
 2. If real statements rarely flag, lead the pitch with "charges explained and avoidable".
-3. Create the public repo and deploy (owner's decision).
 4. Record the 2-minute demo; write-up must credit pdf.js, React, Vite, fonts and the AI assistance used.
 
 ## Decisions

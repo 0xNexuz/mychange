@@ -2,6 +2,8 @@
 
 **Bank, where my change?** Drop in a Nigerian bank statement and MyChange checks every fee on it against the Central Bank of Nigeria's 2026 charge rules, shows which charges appear too high with the rule beside each, and drafts the complaint letter.
 
+**Live:** https://wheremychange.vercel.app
+
 Built for Zura Hack: Beta Edition (7–20 December 2026). All code in this repository was written during the hackathon.
 
 ## What it does
