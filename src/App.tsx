@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { audit } from './core/audit'
 import { CATEGORY_LABEL } from './core/classify'
 import { buildLetter, CBN_COMPLAINT_EMAIL } from './core/letter'
+import { maskNarration } from './core/mask'
 import { formatDate, formatNaira } from './core/money'
 import { SOURCE_LINKS } from './core/rules'
 import type { AuditResult, Finding, InstitutionType, Txn, Verdict } from './core/types'
@@ -356,6 +357,8 @@ function Result(props: {
   const [filter, setFilter] = useState<Filter>(counts.flagged > 0 ? 'flagged' : counts.ask > 0 ? 'ask' : 'all')
   const [open, setOpen] = useState<number | null>(null)
   const [showLetter, setShowLetter] = useState(false)
+  const [hide, setHide] = useState(false)
+  const show = (text: string) => (hide ? maskNarration(text) : text)
   const figure = useCountUp(s.flagged)
   const shown = result.findings.filter((f) => matches(f, filter))
   const letterRef = useRef<HTMLDivElement>(null)
@@ -369,7 +372,7 @@ function Result(props: {
             <span>MyChange charge check</span>
             <span>{formatDate(todayIso())}</span>
           </header>
-          <p className="ticket-file">{loaded.name}</p>
+          <p className="ticket-file">{hide ? 'My statement' : loaded.name}</p>
           <p className="ticket-period">
             {s.from && s.to ? `${formatDate(s.from)} to ${formatDate(s.to)}` : ''} · {s.txnCount} transactions read
           </p>
@@ -439,6 +442,13 @@ function Result(props: {
             <small>They may add 10% to the transfer fee (CBN Guide 2026, 7.2.2).</small>
           </span>
         </label>
+        <label className="mfb">
+          <input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} />
+          <span>
+            Hide names and numbers
+            <small>For sharing your screen. The check still runs on the real statement.</small>
+          </span>
+        </label>
       </aside>
 
       <section className="list-col" aria-label="Charges found">
@@ -477,7 +487,7 @@ function Result(props: {
                         <span className={`pill v-${f.verdict}`}>{VERDICT_LABEL[f.verdict]}</span>
                         <span className="finding-date">{formatDate(f.txn.date)}</span>
                       </span>
-                      <span className="finding-narration">{f.txn.narration || CATEGORY_LABEL[f.category]}</span>
+                      <span className="finding-narration">{show(f.txn.narration) || CATEGORY_LABEL[f.category]}</span>
                       <span className="finding-reason">{f.reason}</span>
                     </span>
                     <span className="finding-money">
@@ -497,7 +507,7 @@ function Result(props: {
                           <div>
                             <dt>Matched to</dt>
                             <dd>
-                              {f.parent.narration} · {formatNaira(f.parent.amount, { decimals: true })}
+                              {show(f.parent.narration)} · {formatNaira(f.parent.amount, { decimals: true })}
                             </dd>
                           </div>
                         )}
@@ -535,13 +545,13 @@ function Result(props: {
           </ul>
         )}
 
-        <div ref={letterRef}>{showLetter && <Letter result={result} />}</div>
+        <div ref={letterRef}>{showLetter && <Letter result={result} hide={hide} />}</div>
       </section>
     </main>
   )
 }
 
-function Letter({ result }: { result: AuditResult }) {
+function Letter({ result, hide }: { result: AuditResult; hide: boolean }) {
   const [name, setName] = useState('')
   const [bank, setBank] = useState('')
   const [accountLast4, setAccountLast4] = useState('')
@@ -587,8 +597,9 @@ function Letter({ result }: { result: AuditResult }) {
           <input value={accountLast4} onChange={(e) => setAccountLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" />
         </label>
       </div>
+      {hide && <p className="hint">Names are hidden on screen only. Copy, download and email use the real letter.</p>}
       <pre className="letter-body" tabIndex={0}>
-        {letter.body}
+        {hide ? letter.body.replace(/"([^"\n]+)"/g, (_, n: string) => `"${maskNarration(n)}"`) : letter.body}
       </pre>
       <div className="letter-actions">
         <button className="btn btn-primary" onClick={copy}>
