@@ -35,6 +35,7 @@ Sources: [CBN Guide to Charges, signed April 2026](https://www.cbn.gov.ng/Out/20
 - A fee is within the cap if it is no more than cap × 1.075 (VAT folded in).
 - When two transfers sit near one fee, the fee is matched to the one that makes it legitimate.
 - A fee that cannot be matched to a transaction is "not checked", unless it is higher than any band allows.
+- Stamp duty is checked by day, not by position: it is accepted when any unused payment of ₦10,000 or more exists that day or the day either side, and moves between the customer's own pockets never count.
 - Account maintenance is compared with the larger of the current and previous month's debits, at the higher of the two months' rates.
 - ATM fees are compared with the off-site maximum, because a statement does not say which ATM was used.
 - Charges with no fixed figure in the Guide are questions for the bank, never flags.
@@ -45,7 +46,7 @@ Sources: [CBN Guide to Charges, signed April 2026](https://www.cbn.gov.ng/Out/20
 |---|---|
 | Rule engine | **Verified** by unit tests (`npm test`) |
 | CSV reading | **Verified** on synthetic exports |
-| PDF reading | **Verified on a synthetic layout only.** Not yet tested on real bank PDFs; each bank's layout differs |
+| PDF reading | **Checked by the owner on one real wallet statement** (time, value date, description, debit, credit, balance, channel, reference columns): rows, amounts and descriptions read correctly. Other banks' layouts are untested |
 | Pasted alerts | **Experimental.** Patterns not yet checked against a wide set of real alerts |
 | Sample statement | **Made-up data**, labelled as such in the app and the PDF |
 | 1 May 2026 effective date | From CBN circular coverage (FPR/DIR/PUB/CIR/001/015); the Guide text itself gives no date |
