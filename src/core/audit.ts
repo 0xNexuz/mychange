@@ -526,8 +526,26 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         : `Government stamp duty. Matched to your ${formatNaira(parent.txn.amount)} payment on ${parent.txn.date}.`,
     })
   }
-  const pending: Indexed[] = []
+  // Pass 0: a duty normally posts within seconds of its transfer. Where the statement gives
+  // times, a duty first claims the qualifying payment made just before it.
+  const TIGHT = 120
+  const waiting: Indexed[] = []
   for (const r of single) {
+    const at = seconds(r.txn)
+    const before =
+      at === null
+        ? undefined
+        : (qualifyingByDate.get(r.txn.date) ?? [])
+            .filter((c) => {
+              const t = seconds(c.txn)
+              return !used.has(c.index) && t !== null && at - t >= 0 && at - t <= TIGHT
+            })
+            .sort((a, b) => (seconds(b.txn) as number) - (seconds(a.txn) as number))[0]
+    if (before) accept(r, before, true)
+    else waiting.push(r)
+  }
+  const pending: Indexed[] = []
+  for (const r of waiting) {
     const parent = closest(r, qualifyingByDate.get(r.txn.date) ?? [])
     if (parent) accept(r, parent, true)
     else pending.push(r)
@@ -553,7 +571,21 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         parent: credit.txn,
         reason: `Appears to be charged on ${formatNaira(credit.txn.amount)} you received. Since 1 January 2026 the sender pays, not the receiver.`,
       })
-    } else {
+      continue
+    }
+    // Flag only on direct evidence: the duty sits right behind a transfer that is under
+    // ₦10,000. Anything else may be a late collection for an older transfer, so it is a question.
+    const at = seconds(txn)
+    const trigger = rows
+      .slice(Math.max(0, r.index - LINK_WINDOW), r.index + LINK_WINDOW + 1)
+      .filter((c) => c.category === null && c.txn.date === txn.date && c.txn.direction === 'debit' && looksLikeTransfer(c.txn.narration))
+      .filter((c) => {
+        const t = seconds(c.txn)
+        if (at !== null && t !== null) return at - t >= 0 && at - t <= TIGHT
+        return c.index < r.index && r.index - c.index <= 3
+      })
+      .sort((a, b) => Math.abs(a.index - r.index) - Math.abs(b.index - r.index))[0]
+    if (trigger && trigger.txn.amount < STAMP_DUTY_THRESHOLD) {
       findings.push({
         txn,
         category: 'stamp_duty',
@@ -561,13 +593,21 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         allowed: 0,
         excess: txn.amount,
         rule: STAMP_DUTY_RULE,
+        parent: trigger.txn,
+        reason: `Charged right after a ${formatNaira(trigger.txn.amount)} transfer, below the ₦10,000 threshold, with no payment of ₦10,000 or more that day or the day either side.`,
+      })
+    } else {
+      findings.push({
+        txn,
+        category: 'stamp_duty',
+        verdict: 'ask',
+        excess: 0,
+        rule: STAMP_DUTY_RULE,
         parent: debit?.txn,
         reason:
           debit && debit.txn.amount >= STAMP_DUTY_THRESHOLD
-            ? 'More stamp duties around that day than payments of ₦10,000 or more: every qualifying payment is already matched to another duty.'
-            : debit
-              ? `No payment of ₦10,000 or more on that day or the day either side that this duty could belong to. The nearest payment is ${formatNaira(debit.txn.amount)}.`
-              : 'No payment of ₦10,000 or more on that day or the day either side that this duty could belong to.',
+            ? 'More stamp duties around that day than payments of ₦10,000 or more. Ask which transfer this one is for.'
+            : 'No payment of ₦10,000 or more within a day of this duty. It may be a late collection for an older transfer: ask which one.',
       })
     }
   }

@@ -30,6 +30,11 @@ Bank-charge auditor: statement in, per-charge verdicts against CBN 2026 rules, c
 - New check from the same report: a "VAT on Transfer Fee" line within 3 seconds of a transfer of ₦5,000 or less after 1 May 2026 is flagged (CBN Guide 2026 s.7.2.2). The fee is counted only when the transfer amount visibly carries it; otherwise only the VAT.
 - Not yet re-run by the owner on the fixed build.
 
+## Update (10 Dec 2026, second reader report)
+- Fixed build read all 6,068 rows of the owner's statement (0 skipped). Result: 126 stamp duties accepted, 7 unmatched; 70 "VAT on Transfer Fee" lines, 32 of them on transfers of ₦5,000 or less after 1 May 2026 (12 with the ₦9.30 fee visible in the transfer amount). About ₦134 in question.
+- Confirmed from the Guide: Mobile Money Operators are in its scope and section 7.2 names no institution type, but it does not say explicitly which 7.2 charges apply to MMOs. Keep the wording "appears".
+- Stamp duty tightened again: a duty first claims the qualifying payment made within 120 seconds before it; an unmatched duty is flagged only when it sits right behind a transfer under ₦10,000, otherwise it is a question ("ask"), since it may be a late collection.
+
 ## Next actions
 1. Run 3–5 real 2026 statements through it (redact names if wanted). Fix the parser per bank; record which banks are verified.
 2. If real statements rarely flag, lead the pitch with "charges explained and avoidable".

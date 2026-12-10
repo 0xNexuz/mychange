@@ -185,6 +185,28 @@ describe('stamp duty', () => {
     const r = verdicts([t('2026-02-06', 'Transfer to ADA', 15000), t('2026-02-06', 'Stamp Duty', 50), t('2026-02-06', 'Stamp Duty', 50)])
     expect(r).toEqual([
       ['stamp_duty', 'tax', 0],
+      ['stamp_duty', 'ask', 0],
+    ])
+  })
+  it('with times, the duty posted seconds after a transfer claims it; a stray early-morning duty is a question', () => {
+    const at = (txn: Txn, time: string): Txn => ({ ...txn, time })
+    const r = verdicts([
+      at(t('2026-11-22', 'Airtime', 2400), '08:14:50'),
+      at(t('2026-11-22', 'Stamp Duty', 50), '08:15:07'),
+      at(t('2026-11-22', 'Transfer to POS SHOP', 15200), '08:34:12'),
+      at(t('2026-11-22', 'Stamp Duty', 50), '08:34:38'),
+      at(t('2026-11-25', 'Data', 600), '04:30:00'),
+      at(t('2026-11-25', 'Stamp Duty', 50), '04:38:26'),
+    ])
+    expect(r).toEqual([
+      ['stamp_duty', 'ask', 0],
+      ['stamp_duty', 'tax', 0],
+      ['stamp_duty', 'ask', 0],
+    ])
+  })
+  it('with times, a duty seconds after a transfer under ₦10,000 is flagged', () => {
+    const at = (txn: Txn, time: string): Txn => ({ ...txn, time })
+    expect(verdicts([at(t('2026-11-22', 'Transfer to ADA', 8000), '08:34:12'), at(t('2026-11-22', 'Stamp Duty', 50), '08:34:38')])).toEqual([
       ['stamp_duty', 'not_allowed', naira(50)],
     ])
   })

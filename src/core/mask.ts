@@ -10,7 +10,7 @@ payment pay paid web mobile ussd session bill bills reversal rev reversed refund
 emtl sms alert alerts card maintenance maint account acct commission comm levy interest deposit credit debit loan
 in of for via by and the electronic money service token statement interbank inter bank funds ft ref local intl
 jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june july august september october
-november december q1 q2 q3 q4 plus incl inclusive value added tax fx usd ngn opening closing balance`.split(/\s+/),
+november december q1 q2 q3 q4 plus incl inclusive tax fx usd ngn opening closing balance`.split(/\s+/),
 )
 
 export function maskNarration(text: string): string {
