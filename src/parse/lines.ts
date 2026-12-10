@@ -1,0 +1,145 @@
+/**
+ * Turns positioned text lines (from a PDF) into transactions.
+ *
+ * Works on the layout most statements share: a header row naming the columns, then one
+ * row per transaction that starts with a date and ends with money figures. Debit and
+ * credit are told apart by which header column a figure lines up under; if that fails,
+ * by how the running balance moved.
+ */
+import type { Direction, Txn } from '../core/types'
+import { leadingDate, looksLikeAmount, parseMoney } from '../core/money'
+import type { ParseResult } from './csv'
+
+export interface Cell {
+  /** Left edge */
+  x: number
+  /** Right edge */
+  right: number
+  text: string
+}
+export interface Line {
+  page: number
+  cells: Cell[]
+}
+
+interface Columns {
+  debit?: number
+  credit?: number
+  balance?: number
+  amount?: number
+}
+
+const HEADER = {
+  debit: /^(debits?|withdrawals?|money out|paid out|dr)$/i,
+  credit: /^(credits?|deposits?|lodgements?|money in|paid in|cr)$/i,
+  balance: /^(balance|bal|closing balance|running balance)/i,
+  amount: /^(amount|amt)/i,
+}
+
+function findColumns(line: Line): Columns | null {
+  const cols: Columns = {}
+  for (const cell of line.cells) {
+    const text = cell.text.replace(/\(.*?\)/g, '').trim()
+    for (const key of Object.keys(HEADER) as Array<keyof Columns>) {
+      if (cols[key] === undefined && HEADER[key].test(text)) cols[key] = cell.right
+    }
+  }
+  const hasMoney = (cols.debit !== undefined && cols.credit !== undefined) || cols.amount !== undefined
+  return hasMoney ? cols : null
+}
+
+function nearest(right: number, cols: Columns): keyof Columns | null {
+  let best: keyof Columns | null = null
+  let bestDistance = Infinity
+  for (const key of Object.keys(cols) as Array<keyof Columns>) {
+    const d = Math.abs((cols[key] as number) - right)
+    if (d < bestDistance) {
+      best = key
+      bestDistance = d
+    }
+  }
+  return bestDistance <= 60 ? best : null
+}
+
+export function linesToTxns(lines: Line[]): ParseResult | null {
+  let cols: Columns | null = null
+  const txns: Txn[] = []
+  let skipped = 0
+  let previousBalance: number | undefined
+  let current: Txn | null = null
+
+  for (const line of lines) {
+    const header = findColumns(line)
+    if (header) {
+      cols = header
+      current = null
+      continue
+    }
+    const text = line.cells.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim()
+    const dated = leadingDate(text)
+    if (!dated) {
+      // A line without a date continues the narration of the row above it.
+      if (current && text && !/page \d+|opening balance|closing balance|total/i.test(text)) {
+        const extra = line.cells.filter((c) => !looksLikeAmount(c.text)).map((c) => c.text).join(' ').trim()
+        if (extra) current.narration = `${current.narration} ${extra}`.trim()
+      }
+      continue
+    }
+
+    const money = line.cells.filter((c) => looksLikeAmount(c.text))
+    if (money.length === 0) {
+      current = null
+      continue
+    }
+    let debit: number | null = null
+    let credit: number | null = null
+    let balance: number | undefined
+    let loose: number | null = null
+    let looseSigned: number | null = null
+    for (const cell of money) {
+      const value = parseMoney(cell.text)
+      if (value === null) continue
+      const column = cols ? nearest(cell.right, cols) : null
+      if (column === 'debit') debit = Math.abs(value)
+      else if (column === 'credit') credit = Math.abs(value)
+      else if (column === 'balance') balance = value
+      else if (column === 'amount') {
+        loose = Math.abs(value)
+        looseSigned = value
+      } else if (loose === null) {
+        loose = Math.abs(value)
+        looseSigned = value
+      } else if (balance === undefined) balance = value
+    }
+
+    let amount: number | null = null
+    let direction: Direction | null = null
+    if (debit && !credit) [amount, direction] = [debit, 'debit']
+    else if (credit && !debit) [amount, direction] = [credit, 'credit']
+    else if (loose !== null) {
+      amount = loose
+      if (/\bDR\b|\bdebit\b/i.test(text)) direction = 'debit'
+      else if (/\bCR\b|\bcredit\b/i.test(text)) direction = 'credit'
+      else if (balance !== undefined && previousBalance !== undefined) direction = balance < previousBalance ? 'debit' : 'credit'
+      else if (looseSigned !== null && looseSigned < 0) direction = 'debit'
+    }
+    if (balance !== undefined) previousBalance = balance
+    if (amount === null || amount === 0 || direction === null) {
+      skipped++
+      current = null
+      continue
+    }
+
+    // Narration: the dated line minus its date, a second (value) date, and the money figures.
+    let narration = dated.rest
+    const second = leadingDate(narration)
+    if (second) narration = second.rest
+    for (const cell of money) narration = narration.replace(cell.text, ' ')
+    narration = narration.replace(/\s+/g, ' ').trim()
+
+    current = { id: txns.length, date: dated.date, narration, amount, direction, balance }
+    txns.push(current)
+  }
+  if (txns.length === 0) return null
+  return { txns, skipped, format: 'PDF statement' }
+}

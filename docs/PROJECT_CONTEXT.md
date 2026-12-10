@@ -1,0 +1,24 @@
+# Project context: MyChange
+
+**Event:** Zura Hack: Beta Edition (first edition), online, 7–20 Dec 2026. Submissions close Sun 20 Dec 23:59 WAT. Prize pool $1,000. Judged 25% each on Impact, Execution, Design, Pitch.
+**Submission needs:** public code repo; demo video (2 min max) posted on X with #zurahack tagging @zura_hack, link pasted in the workspace; write-up crediting libraries and AI tools used.
+**Builder:** Eleazar (@magnuskrypt, GitHub 0xNexuz), solo.
+
+## Direction (APPROVED 10 Dec 2026)
+Bank-charge auditor: statement in, per-charge verdicts against CBN 2026 rules, complaint letter out. Runs fully in the browser.
+
+## State (10 Dec 2026)
+- VERIFIED: rule engine (37 tests passing), CSV parser on synthetic data, synthetic-layout PDF parser, production build, UI checked at 390px and 1280px with a PDF upload through the real browser path.
+- UNVERIFIED: real bank PDF layouts; real alert formats; how often real statements show flags.
+- NOT DONE: git remote, deployment, demo video, write-up, submission.
+
+## Next actions
+1. Run 3–5 real 2026 statements through it (redact names if wanted). Fix the parser per bank; record which banks are verified.
+2. If real statements rarely flag, lead the pitch with "charges explained and avoidable".
+3. Create the public repo and deploy (owner's decision).
+4. Record the 2-minute demo; write-up must credit pdf.js, React, Vite, fonts and the AI assistance used.
+
+## Decisions
+- 10 Dec: no backend and no LLM call; privacy is part of the pitch and the engine must be deterministic.
+- 10 Dec: checks cover charges dated 1 Jan 2026 onward only.
+- 10 Dec: benefit of the doubt goes to the bank in every ambiguous match.
