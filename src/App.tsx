@@ -3,7 +3,7 @@ import { audit } from './core/audit'
 import { CATEGORY_LABEL } from './core/classify'
 import { buildLetter, CBN_COMPLAINT_EMAIL } from './core/letter'
 import { buildReport } from './core/report'
-import { maskNarration } from './core/mask'
+import { maskNarration, statementLabel } from './core/mask'
 import { formatDate, formatNaira } from './core/money'
 import { SOURCE_LINKS } from './core/rules'
 import type { AuditResult, Finding, InstitutionType, Txn, Verdict } from './core/types'
@@ -44,11 +44,12 @@ function todayIso(): string {
 /** Counts a figure up from zero once; jumps straight to the value when motion is reduced. */
 function useCountUp(target: number): number {
   const [value, setValue] = useState(0)
+  const reduced = useMemo(
+    () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  )
   useEffect(() => {
-    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setValue(target)
-      return
-    }
+    if (reduced) return
     let frame = 0
     const start = performance.now()
     const tick = (now: number) => {
@@ -58,8 +59,8 @@ function useCountUp(target: number): number {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [target])
-  return value
+  }, [target, reduced])
+  return reduced ? target : value
 }
 
 const Icon = {
@@ -559,7 +560,7 @@ function Result(props: {
             <span>MyChange charge check</span>
             <span>{formatDate(todayIso())}</span>
           </header>
-          <p className="ticket-file">{hide ? 'My statement' : loaded.name}</p>
+          <p className="ticket-file">{statementLabel(loaded.name, loaded.parsed.format)}</p>
           <p className="ticket-period">
             {s.from && s.to ? `${formatDate(s.from)} to ${formatDate(s.to)}` : ''} · {s.txnCount} transactions read
           </p>

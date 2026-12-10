@@ -92,10 +92,10 @@ function Flow() {
       seed: i,
     }
   }
-  if (dots.current.length === 0) dots.current = Array.from({ length: 70 }, (_, i) => spawn((i * 0.0143) % 1, i))
   const counter = useRef(70)
 
   useCanvasLoop(canvas, (ctx, w, h, dt, t) => {
+    if (dots.current.length === 0) dots.current = Array.from({ length: 70 }, (_, i) => spawn((i * 0.0143) % 1, i))
     ctx.clearRect(0, 0, w, h)
     const gate = 0.44
     const top = h * 0.16

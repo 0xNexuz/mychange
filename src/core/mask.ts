@@ -23,3 +23,12 @@ export function maskNarration(text: string): string {
   }
   return out.join(' ')
 }
+
+/**
+ * What the result ticket shows in place of the file name. Statement file names often carry
+ * the holder's name and account number, so the raw name is never put on screen.
+ */
+export function statementLabel(fileName: string, format: string): string {
+  if (/^sample\b/i.test(fileName.trim())) return 'Sample statement (made-up data)'
+  return `Your statement · ${format}`
+}

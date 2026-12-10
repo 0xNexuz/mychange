@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react'
-import { Bank, Coin, Danfo, Envelope, Glyph, MiniReceipt } from './art'
+import { Bank, Coin, Danfo, Envelope, MiniReceipt } from './art'
+import { Glyph } from './glyphs'
 import { useCanvasLoop } from './hooks'
 
 export type Step = 0 | 1 | 2 | 3 | 4
@@ -67,22 +68,24 @@ function at(points: [Point, Point, Point], t: number): Point {
   ]
 }
 
+function makeMotes(): Mote[] {
+  return Array.from({ length: 46 }, (_, i) => ({
+    route: i % ROUTES.length,
+    p: (i * 0.137) % 1,
+    speed: 0.1 + ((i * 7) % 10) / 90,
+    wobble: (i * 2.399) % 6.283,
+    size: 0.75 + ((i * 3) % 5) / 8,
+  }))
+}
+
 function CoinFlow() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const motes = useRef<Mote[]>([])
-  if (motes.current.length === 0) {
-    motes.current = Array.from({ length: 46 }, (_, i) => ({
-      route: i % ROUTES.length,
-      p: (i * 0.137) % 1,
-      speed: 0.1 + ((i * 7) % 10) / 90,
-      wobble: (i * 2.399) % 6.283,
-      size: 0.75 + ((i * 3) % 5) / 8,
-    }))
-  }
+  const motes = useRef<Mote[] | null>(null)
   useCanvasLoop(canvas, (ctx, w, h, dt, t) => {
     ctx.clearRect(0, 0, w, h)
     const unit = w / 100
-    for (const m of motes.current) {
+    const list = (motes.current ??= makeMotes())
+    for (const m of list) {
       m.p += m.speed * dt
       if (m.p > 1) m.p -= 1
       const route = ROUTES[m.route]
