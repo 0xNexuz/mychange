@@ -24,7 +24,9 @@ import {
 /** How many rows away from a charge we look for the transaction it belongs to. */
 const LINK_WINDOW = 6
 
-const NOT_A_TRANSFER = /\b(pos|atm|airtime|data|web purchase|card purchase|cash wd|withdrawal)\b/i
+/** Moves between the customer's own pockets (savings sweeps). Never a third-party transfer. */
+const INTERNAL = /owealth|auto\s?-?save|savings? (deposit|withdrawal|top\s?-?up)|fixed (deposit|savings)|safe\s?lock|target savings|spend\s?(&|and)\s?save|piggy/i
+const NOT_A_TRANSFER = /\b(pos|atm|airtime|data|web purchase|card purchase|cash wd)\b|owealth|auto\s?-?save|savings? (deposit|withdrawal)|safe\s?lock/i
 const ATM_WITHDRAWAL = /\b(atm|cash wd|cash withdrawal|wdl|withdrawal)\b/i
 
 interface Indexed {
@@ -58,7 +60,7 @@ function neighbours(rows: Indexed[], at: number, want: (r: Indexed) => boolean):
 export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank' }): AuditResult {
   const rows: Indexed[] = txns.map((txn, index) => ({ txn, index, category: classify(txn) }))
   const findings: Finding[] = []
-  const claimed: Record<string, Set<number>> = { transfer_fee: new Set(), stamp_duty: new Set(), atm_fee: new Set() }
+  const claimed: Record<string, Set<number>> = { transfer_fee: new Set(), atm_fee: new Set() }
 
   // Ordinary debits per month: the base for the account maintenance cap.
   const debitsByMonth = new Map<string, Kobo>()
@@ -69,6 +71,7 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
     }
   }
   const maintenanceByMonth = new Map<string, Indexed[]>()
+  const duties: Indexed[] = []
 
   for (const r of rows) {
     if (!r.category) continue
@@ -162,82 +165,9 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         break
       }
 
-      case 'stamp_duty': {
-        if (txn.amount > STAMP_DUTY) {
-          if (txn.amount % STAMP_DUTY === 0) {
-            findings.push({
-              txn,
-              category,
-              verdict: 'unchecked',
-              excess: 0,
-              rule: STAMP_DUTY_RULE,
-              reason: `Looks like ${txn.amount / STAMP_DUTY} duties collected in one line. Count your transfers of ₦10,000 and above for the period to confirm.`,
-            })
-          } else {
-            findings.push({
-              txn,
-              category,
-              verdict: 'over',
-              allowed: STAMP_DUTY,
-              excess: txn.amount - STAMP_DUTY,
-              rule: STAMP_DUTY_RULE,
-              reason: `Stamp duty is a flat ${formatNaira(STAMP_DUTY)} per qualifying transfer.`,
-            })
-          }
-          break
-        }
-        const debits = neighbours(rows, r.index, (c) => c.txn.direction === 'debit' && !claimed.stamp_duty.has(c.index))
-        const qualifying = debits.find((c) => c.txn.amount >= STAMP_DUTY_THRESHOLD)
-        if (qualifying) {
-          claimed.stamp_duty.add(qualifying.index)
-          findings.push({
-            txn,
-            category,
-            verdict: 'tax',
-            allowed: STAMP_DUTY,
-            excess: 0,
-            rule: STAMP_DUTY_RULE,
-            parent: qualifying.txn,
-            reason: `Government stamp duty on your ${formatNaira(qualifying.txn.amount)} transfer.`,
-          })
-        } else if (debits.length > 0) {
-          const parent = debits[0]
-          claimed.stamp_duty.add(parent.index)
-          findings.push({
-            txn,
-            category,
-            verdict: 'not_allowed',
-            allowed: 0,
-            excess: txn.amount,
-            rule: STAMP_DUTY_RULE,
-            parent: parent.txn,
-            reason: `The only payment near it is ${formatNaira(parent.txn.amount)}, below the ₦10,000 threshold.`,
-          })
-        } else {
-          const credit = neighbours(rows, r.index, (c) => c.txn.direction === 'credit' && c.txn.amount >= STAMP_DUTY_THRESHOLD)[0]
-          if (credit) {
-            findings.push({
-              txn,
-              category,
-              verdict: 'ask',
-              excess: 0,
-              rule: STAMP_DUTY_RULE,
-              parent: credit.txn,
-              reason: `Appears to be charged on ${formatNaira(credit.txn.amount)} you received. Since 1 January 2026 the sender pays, not the receiver.`,
-            })
-          } else {
-            findings.push({
-              txn,
-              category,
-              verdict: 'unchecked',
-              excess: 0,
-              rule: STAMP_DUTY_RULE,
-              reason: 'No transfer on the same day could be matched to this duty.',
-            })
-          }
-        }
+      case 'stamp_duty':
+        duties.push(r)
         break
-      }
 
       case 'vat':
         findings.push({
@@ -469,6 +399,119 @@ export function audit(txns: Txn[], options: AuditOptions = { institution: 'bank'
         })
       }
     })
+  }
+
+  // Stamp duty. A duty line does not say which transfer it belongs to, so the check is by
+  // day, not by position: a duty is accepted when the same day (or, failing that, the day
+  // either side) has a payment of ₦10,000 or more that no other duty has already used.
+  // It is flagged only when no such payment exists.
+  const seconds = (t: Txn) => (t.time ? Number(t.time.slice(0, 2)) * 3600 + Number(t.time.slice(3, 5)) * 60 + Number(t.time.slice(6, 8)) : null)
+  const shiftDate = (date: string, days: number) => {
+    const d = new Date(`${date}T00:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + days)
+    return d.toISOString().slice(0, 10)
+  }
+  const qualifyingByDate = new Map<string, Indexed[]>()
+  for (const r of rows) {
+    if (r.category === null && r.txn.direction === 'debit' && r.txn.amount >= STAMP_DUTY_THRESHOLD && !INTERNAL.test(r.txn.narration)) {
+      qualifyingByDate.set(r.txn.date, [...(qualifyingByDate.get(r.txn.date) ?? []), r])
+    }
+  }
+  const used = new Set<number>()
+  const closest = (duty: Indexed, pool: Indexed[]): Indexed | undefined => {
+    const free = pool.filter((c) => !used.has(c.index))
+    const at = seconds(duty.txn)
+    return free.sort((a, b) => {
+      const sa = seconds(a.txn)
+      const sb = seconds(b.txn)
+      if (at !== null && sa !== null && sb !== null && a.txn.date === duty.txn.date && b.txn.date === duty.txn.date) {
+        return Math.abs(sa - at) - Math.abs(sb - at)
+      }
+      return Math.abs(a.index - duty.index) - Math.abs(b.index - duty.index)
+    })[0]
+  }
+  const single: Indexed[] = []
+  for (const r of duties) {
+    const { txn } = r
+    if (txn.amount > STAMP_DUTY) {
+      if (txn.amount % STAMP_DUTY === 0) {
+        findings.push({
+          txn,
+          category: 'stamp_duty',
+          verdict: 'unchecked',
+          excess: 0,
+          rule: STAMP_DUTY_RULE,
+          reason: `Looks like ${txn.amount / STAMP_DUTY} duties collected in one line. Count your transfers of ₦10,000 and above for the period to confirm.`,
+        })
+      } else {
+        findings.push({
+          txn,
+          category: 'stamp_duty',
+          verdict: 'over',
+          allowed: STAMP_DUTY,
+          excess: txn.amount - STAMP_DUTY,
+          rule: STAMP_DUTY_RULE,
+          reason: `Stamp duty is a flat ${formatNaira(STAMP_DUTY)} per qualifying transfer.`,
+        })
+      }
+    } else single.push(r)
+  }
+  const accept = (r: Indexed, parent: Indexed, sameDay: boolean) => {
+    used.add(parent.index)
+    findings.push({
+      txn: r.txn,
+      category: 'stamp_duty',
+      verdict: 'tax',
+      allowed: STAMP_DUTY,
+      excess: 0,
+      rule: STAMP_DUTY_RULE,
+      parent: parent.txn,
+      reason: sameDay
+        ? `Government stamp duty. Matched to your ${formatNaira(parent.txn.amount)} payment the same day.`
+        : `Government stamp duty. Matched to your ${formatNaira(parent.txn.amount)} payment on ${parent.txn.date}.`,
+    })
+  }
+  const pending: Indexed[] = []
+  for (const r of single) {
+    const parent = closest(r, qualifyingByDate.get(r.txn.date) ?? [])
+    if (parent) accept(r, parent, true)
+    else pending.push(r)
+  }
+  for (const r of pending) {
+    const { txn } = r
+    const nearby = [...(qualifyingByDate.get(shiftDate(txn.date, -1)) ?? []), ...(qualifyingByDate.get(shiftDate(txn.date, 1)) ?? [])]
+    const parent = closest(r, nearby)
+    if (parent) {
+      accept(r, parent, false)
+      continue
+    }
+    const near = neighbours(rows, r.index, (c) => !INTERNAL.test(c.txn.narration))
+    const credit = near.find((c) => c.txn.direction === 'credit' && c.txn.amount >= STAMP_DUTY_THRESHOLD)
+    const debit = near.find((c) => c.txn.direction === 'debit')
+    if (credit && !debit) {
+      findings.push({
+        txn,
+        category: 'stamp_duty',
+        verdict: 'ask',
+        excess: 0,
+        rule: STAMP_DUTY_RULE,
+        parent: credit.txn,
+        reason: `Appears to be charged on ${formatNaira(credit.txn.amount)} you received. Since 1 January 2026 the sender pays, not the receiver.`,
+      })
+    } else {
+      findings.push({
+        txn,
+        category: 'stamp_duty',
+        verdict: 'not_allowed',
+        allowed: 0,
+        excess: txn.amount,
+        rule: STAMP_DUTY_RULE,
+        parent: debit?.txn,
+        reason: debit
+          ? `No payment of ₦10,000 or more on that day or the day either side that this duty could belong to. The nearest payment is ${formatNaira(debit.txn.amount)}.`
+          : 'No payment of ₦10,000 or more on that day or the day either side that this duty could belong to.',
+      })
+    }
   }
 
   findings.sort((a, b) => a.txn.id - b.txn.id)

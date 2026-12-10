@@ -149,6 +149,43 @@ describe('stamp duty', () => {
   it('is queried when it sits on money received', () => {
     expect(verdicts([t('2026-02-01', 'TRF FROM EMEKA', 40000, 'credit'), t('2026-02-01', 'STAMP DUTY', 50)])).toEqual([['stamp_duty', 'ask', 0]])
   })
+  it('checks by day, not by position: a qualifying payment anywhere that day accepts the duty', () => {
+    const r = verdicts([
+      t('2026-02-06', 'Transfer to ADA', 15000),
+      t('2026-02-06', 'Airtime', 500),
+      t('2026-02-06', 'Card payment', 2000),
+      t('2026-02-06', 'POS', 900),
+      t('2026-02-06', 'Data', 1000),
+      t('2026-02-06', 'Betting', 300),
+      t('2026-02-06', 'Transfer to SHOP', 5000),
+      t('2026-02-06', 'Stamp Duty', 50),
+    ])
+    expect(r).toEqual([['stamp_duty', 'tax', 0]])
+  })
+  it('one qualifying payment accepts one duty only', () => {
+    const r = verdicts([t('2026-02-06', 'Transfer to ADA', 15000), t('2026-02-06', 'Stamp Duty', 50), t('2026-02-06', 'Stamp Duty', 50)])
+    expect(r).toEqual([
+      ['stamp_duty', 'tax', 0],
+      ['stamp_duty', 'not_allowed', naira(50)],
+    ])
+  })
+  it('accepts a duty posted the day after its transfer, but same-day duties claim first', () => {
+    expect(verdicts([t('2026-02-05', 'Transfer to ADA', 15000), t('2026-02-06', 'Stamp Duty', 50)])).toEqual([['stamp_duty', 'tax', 0]])
+    const r = verdicts([
+      t('2026-07-08', 'TRF TO BOLA', 8000),
+      t('2026-07-08', 'STAMP DUTY', 50),
+      t('2026-07-09', 'TRF TO LANDLORD', 120000),
+      t('2026-07-09', 'STAMP DUTY', 50),
+    ])
+    expect(r).toEqual([
+      ['stamp_duty', 'not_allowed', naira(50)],
+      ['stamp_duty', 'tax', 0],
+    ])
+  })
+  it('a sweep between your own pockets never justifies a duty', () => {
+    const r = verdicts([t('2026-02-06', 'OWealth Deposit(AutoSave)', 20000), t('2026-02-06', 'Transfer to SHOP', 5000), t('2026-02-06', 'Stamp Duty', 50)])
+    expect(r).toEqual([['stamp_duty', 'not_allowed', naira(50)]])
+  })
   it('treats a multiple of ₦50 as batched and an odd figure as over', () => {
     expect(verdicts([t('2026-02-28', 'STAMP DUTY FEB', 350)])).toEqual([['stamp_duty', 'unchecked', 0]])
     expect(verdicts([t('2026-02-28', 'STAMP DUTY', 75)])).toEqual([['stamp_duty', 'over', naira(25)]])

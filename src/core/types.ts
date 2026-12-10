@@ -7,6 +7,8 @@ export interface Txn {
   id: number
   /** ISO date, yyyy-mm-dd */
   date: string
+  /** Time of day, HH:MM:SS, when the statement gives one */
+  time?: string
   narration: string
   amount: Kobo
   direction: Direction

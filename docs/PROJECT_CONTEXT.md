@@ -17,6 +17,10 @@ Bank-charge auditor: statement in, per-charge verdicts against CBN 2026 rules, c
 - "Hide names and numbers" display toggle added for screen sharing.
 - Pushed to github.com/0xNexuz/mychange (main). Deployed to Vercel (team xreyy's projects, project mychange): https://wheremychange.vercel.app, production from main.
 
+## Update (10 Dec 2026, real statement)
+- Owner ran a real OPay-style wallet statement (columns: time, value date, description, debit, credit, balance, channel, reference). It produced 23 stamp-duty flags that were position-matching errors.
+- Fix: stamp duty is now checked by day (any unused payment of ₦10,000+ the same day, else the day either side); own-pocket sweeps (OWealth, auto-save) never count; time, value date, dashes and references are stripped from descriptions. Row layout verified from two pasted rows only, not from the PDF itself.
+
 ## Next actions
 1. Run 3–5 real 2026 statements through it (redact names if wanted). Fix the parser per bank; record which banks are verified.
 2. If real statements rarely flag, lead the pitch with "charges explained and avoidable".

@@ -80,7 +80,11 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
     if (!dated) {
       // A line without a date continues the narration of the row above it.
       if (current && text && !/page \d+|opening balance|closing balance|total/i.test(text)) {
-        const extra = line.cells.filter((c) => !looksLikeAmount(c.text)).map((c) => c.text).join(' ').trim()
+        const extra = line.cells
+          .filter((c) => !looksLikeAmount(c.text) && !/^[\d\s-]+$/.test(c.text))
+          .map((c) => c.text)
+          .join(' ')
+          .trim()
         if (extra) current.narration = `${current.narration} ${extra}`.trim()
       }
       continue
@@ -130,14 +134,28 @@ export function linesToTxns(lines: Line[]): ParseResult | null {
       continue
     }
 
-    // Narration: the dated line minus its date, a second (value) date, and the money figures.
+    // Narration: the dated line minus its date, time, a second (value) date, the money
+    // figures, empty-column dashes and long transaction references.
     let narration = dated.rest
+    let time: string | undefined
+    const clock = narration.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?\s*/i)
+    if (clock) {
+      let hour = Number(clock[1])
+      if (clock[4] && /pm/i.test(clock[4]) && hour < 12) hour += 12
+      if (clock[4] && /am/i.test(clock[4]) && hour === 12) hour = 0
+      time = `${String(hour).padStart(2, '0')}:${clock[2]}:${clock[3] ?? '00'}`
+      narration = narration.slice(clock[0].length)
+    }
     const second = leadingDate(narration)
-    if (second) narration = second.rest
+    if (second) narration = second.rest.replace(/^\d{1,2}:\d{2}(:\d{2})?\s*/, '')
     for (const cell of money) narration = narration.replace(cell.text, ' ')
-    narration = narration.replace(/\s+/g, ' ').trim()
+    narration = narration
+      .replace(/(^|\s)-{2,}(?=\s|$)/g, ' ')
+      .replace(/\b\d{12,}\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
 
-    current = { id: txns.length, date: dated.date, narration, amount, direction, balance }
+    current = { id: txns.length, date: dated.date, time, narration, amount, direction, balance }
     txns.push(current)
   }
   if (txns.length === 0) return null

@@ -7,6 +7,7 @@ import { parseAlerts } from './alerts'
 import { parseCsv } from './csv'
 import { parseText } from './index'
 import { parsePdfDocument } from './pdf'
+import { linesToTxns, type Line } from './lines'
 import { buildSamplePdf } from '../../scripts/sample-pdf'
 
 describe('CSV', () => {
@@ -73,5 +74,22 @@ describe('sample statement end to end', () => {
       ['2026-11-11', 'transfer_fee', 'not_allowed', naira(10)],
     ])
     expect(r.summary.flagged).toBe(naira(206))
+  })
+})
+
+describe('wallet statement layout (time, value date, reference columns)', () => {
+  const cells = (...texts: Array<[string, number]>) => texts.map(([text, right]) => ({ text, x: right - text.length * 5, right }))
+  const line = (...texts: Array<[string, number]>): Line => ({ page: 1, cells: cells(...texts) })
+  const lines: Line[] = [
+    line(['Trans. Time', 90], ['Value Date', 160], ['Description', 260], ['Debit(₦)', 380], ['Credit(₦)', 440], ['Balance After(₦)', 510], ['Channel', 550], ['Transaction Reference', 640]),
+    line(['06 Feb 2026 08:09:49', 90], ['06 Feb 2026', 160], ['Stamp Duty', 250], ['50.00', 380], ['--', 440], ['0.00', 510], ['Mobile', 550], ['2602065501019167655747', 640]),
+    line(['92', 640]),
+    line(['06 Feb 2026 08:09:49', 90], ['06 Feb 2026', 160], ['OWealth Withdrawal(Transaction Payment)', 300], ['--', 380], ['50.00', 440], ['50.00', 510], ['Mobile', 550], ['26020601020191683907418', 640]),
+  ]
+  it('keeps the time, drops the value date, dashes and reference from the description', () => {
+    const r = linesToTxns(lines)!
+    expect(r.txns).toHaveLength(2)
+    expect(r.txns[0]).toMatchObject({ date: '2026-02-06', time: '08:09:49', narration: 'Stamp Duty Mobile', amount: naira(50), direction: 'debit' })
+    expect(r.txns[1]).toMatchObject({ time: '08:09:49', narration: 'OWealth Withdrawal(Transaction Payment) Mobile', amount: naira(50), direction: 'credit' })
   })
 })

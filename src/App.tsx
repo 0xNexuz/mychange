@@ -300,6 +300,13 @@ function Home(props: {
                 Try a sample statement
               </button>
             </div>
+            <p className="drop-sample">
+              Want to try the drop itself?{' '}
+              <a href="/sample-statement.pdf" download="mychange-sample-statement.pdf">
+                Download the made-up sample PDF
+              </a>
+              .
+            </p>
             <p className="private">
               {Icon.lock}
               Read in this browser. Your statement is never uploaded.
