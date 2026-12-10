@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { audit } from './core/audit'
 import { CATEGORY_LABEL } from './core/classify'
 import { buildLetter, CBN_COMPLAINT_EMAIL } from './core/letter'
@@ -8,6 +8,11 @@ import { SOURCE_LINKS } from './core/rules'
 import type { AuditResult, Finding, InstitutionType, Txn, Verdict } from './core/types'
 import { parseFile, parseText, PdfPasswordError, type ParseResult } from './parse'
 import { SAMPLE_CSV, SAMPLE_NAME } from './sample'
+import { ArtDefs, CalendarPage, CoinStack, Danfo, Pin, RuleBook } from './ui/art'
+import { Exploded } from './ui/Exploded'
+import { HeroArt, type Step } from './ui/HeroArt'
+import { useCanvasLoop, useReveal } from './ui/hooks'
+import { StringLine } from './ui/StringLine'
 
 type Filter = 'flagged' | 'ask' | 'ok' | 'tax' | 'all'
 
@@ -81,19 +86,14 @@ const Icon = {
   ),
 }
 
-function Logo() {
-  return (
-    <span className="logo" aria-label="MyChange">
-      <span className="logo-coin" aria-hidden="true">₦</span>
-      MyChange
-    </span>
-  )
-}
-
 interface Loaded {
   name: string
   parsed: ParseResult
   txns: Txn[]
+}
+
+function go(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 export default function App() {
@@ -110,6 +110,7 @@ export default function App() {
       setError(
         "MyChange couldn't find transactions in that. It needs a statement with a date, a description and an amount on each row. Try the PDF or CSV your bank app exports.",
       )
+      go('start')
       return
     }
     setError(null)
@@ -131,28 +132,52 @@ export default function App() {
     }
   }
 
+  const onResult = Boolean(result && loaded)
+  const home = () => {
+    setLoaded(null)
+    window.scrollTo({ top: 0 })
+  }
+
   return (
     <div className="page">
+      <ArtDefs />
       <header className="top">
-        <Logo />
-        <span className="private">
-          {Icon.lock}
-          <span className="private-long">Your statement stays on this device</span>
-          <span className="private-short">Stays on this device</span>
-        </span>
+        <button className="logo" onClick={onResult ? home : () => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="MyChange, back to the start">
+          <span className="logo-coin" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6">
+              <path d="M8 18V6l8 12V6M5 10.5h14M5 13.5h14" strokeWidth="2" />
+            </svg>
+          </span>
+          MyChange
+        </button>
+        {onResult ? (
+          <nav className="nav" aria-label="Sections">
+            <button onClick={() => go('charges')}>Charges</button>
+            <button onClick={() => go('letter')}>Letter</button>
+            <button className="nav-cta" onClick={home}>
+              New check
+            </button>
+          </nav>
+        ) : (
+          <nav className="nav" aria-label="Sections">
+            <button className="nav-wide" onClick={() => go('why')}>
+              Why
+            </button>
+            <button className="nav-wide" onClick={() => go('how')}>
+              How
+            </button>
+            <button className="nav-wide" onClick={() => go('rules')}>
+              Rules
+            </button>
+            <button className="nav-cta" onClick={() => go('start')}>
+              Check statement
+            </button>
+          </nav>
+        )}
       </header>
 
       {result && loaded ? (
-        <Result
-          result={result}
-          loaded={loaded}
-          institution={institution}
-          setInstitution={setInstitution}
-          reset={() => {
-            setLoaded(null)
-            window.scrollTo({ top: 0 })
-          }}
-        />
+        <Result result={result} loaded={loaded} institution={institution} setInstitution={setInstitution} reset={home} />
       ) : (
         <Home
           busy={busy}
@@ -180,7 +205,11 @@ export default function App() {
               {i < SOURCE_LINKS.length - 1 ? '; ' : '.'}
             </span>
           ))}{' '}
-          Stamp duty rule from the Nigeria Tax Act 2025 as notified by banks. Checks cover charges dated 1 January 2026 onward.
+          Stamp duty rule from the Nigeria Tax Act 2025 as notified by banks. Refund figure from the{' '}
+          <a href="https://www.cbn.gov.ng/Out/2016/CCD/CBN_Press_Statement_Bank-charges.pdf" target="_blank" rel="noreferrer">
+            CBN press statement of February 2016
+          </a>
+          . Checks cover charges dated 1 January 2026 onward. Illustrations are original drawings.
         </p>
         <p>Built by Magnus for Zura Hack: Beta Edition.</p>
       </footer>
@@ -201,138 +230,286 @@ function Home(props: {
   const [pasting, setPasting] = useState(false)
   const [text, setText] = useState('')
   const [password, setPassword] = useState('')
+  const [step, setStep] = useState<Step>(0)
   const input = useRef<HTMLInputElement>(null)
+  const board = useReveal<HTMLElement>()
 
   return (
-    <main className="home">
-      <section className="hero">
-        <div className="stripes" aria-hidden="true" />
-        <p className="kicker">Bank charge check for Nigerian accounts</p>
-        <h1>
-          Bank, where
-          <br />
-          my change?
-        </h1>
-        <p className="lede">
-          Drop in your statement. MyChange checks every fee on it against the Central Bank&rsquo;s 2026 charge rules and shows which ones look too high, with
-          the rule beside each.
-        </p>
-      </section>
+    <main className="home" ref={board}>
+      <StringLine container={board} />
 
-      <section className="paper drop-card" aria-label="Add your statement">
-        <div
-          className={`drop${dragging ? ' is-over' : ''}`}
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDragging(false)
-            const file = e.dataTransfer.files[0]
-            if (file) props.openFile(file)
-          }}
-        >
-          <span className="drop-icon">{Icon.upload}</span>
-          <p className="drop-title">{props.busy ? 'Reading your statement…' : 'Drop your statement here'}</p>
-          <p className="drop-sub">PDF or CSV from your bank app. It is read in this browser and never uploaded.</p>
-          <div className="drop-actions">
-            <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={props.busy}>
-              Choose a file
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="kicker">A charge check for Nigerian bank accounts</p>
+          <h1>
+            Bank, where
+            <br />
+            my <span className="h1-mark">change?</span>
+          </h1>
+          <p className="lede">
+            Drop in your statement. MyChange checks every fee on it against the Central Bank&rsquo;s 2026 charge rules and shows which ones look too high, with
+            the rule beside each.
+          </p>
+          <div className="hero-actions">
+            <button className="btn btn-primary" onClick={() => go('start')}>
+              Check my statement {Icon.arrow}
             </button>
-            <button className="btn" onClick={props.openSample} disabled={props.busy}>
-              Try a sample statement
+            <button className="btn" onClick={props.openSample}>
+              Try the sample
             </button>
           </div>
-          <input
-            ref={input}
-            type="file"
-            accept=".pdf,.csv,.tsv,.txt,application/pdf,text/csv,text/plain"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) props.openFile(file)
-              e.target.value = ''
-            }}
-          />
+          <p className="hero-hint">Tap a numbered strip on the board to see that part of the check.</p>
         </div>
+        <HeroArt
+          onStep={(s) => {
+            setStep(s)
+            go('how')
+          }}
+        />
+      </section>
 
-        {props.pendingPdf && (
-          <form
-            className="notice"
-            onSubmit={(e) => {
+      <section className="chapter" id="start">
+        <header className="chapter-head reveal">
+          <span className="chapter-n">01</span>
+          <h2>Pin your statement here</h2>
+        </header>
+        <div className="note drop-card reveal" style={{ '--r': '-0.6deg' } as CSSProperties}>
+          <Pin color="red" />
+          <div
+            className={`drop${dragging ? ' is-over' : ''}`}
+            onDragOver={(e) => {
               e.preventDefault()
-              props.openFile(props.pendingPdf!.file, password)
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              const file = e.dataTransfer.files[0]
+              if (file) props.openFile(file)
             }}
           >
-            <label htmlFor="pdf-password">
-              {props.pendingPdf.wrong ? 'That password did not open it. Try again.' : 'This PDF is locked. Enter the password your bank gave you.'}
-            </label>
-            <div className="row">
-              <input id="pdf-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-              <button className="btn btn-primary" type="submit">
-                Open
+            <span className="drop-icon">{Icon.upload}</span>
+            <p className="drop-title">{props.busy ? 'Reading your statement…' : 'Drop your statement here'}</p>
+            <p className="drop-sub">PDF or CSV from your bank app.</p>
+            <div className="drop-actions">
+              <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={props.busy}>
+                Choose a file
               </button>
-              <button className="btn" type="button" onClick={props.cancelPdf}>
-                Cancel
+              <button className="btn" onClick={props.openSample} disabled={props.busy}>
+                Try a sample statement
               </button>
             </div>
-            <p className="hint">The password is used in this browser only to open the file.</p>
-          </form>
-        )}
-
-        {props.error && (
-          <p className="notice notice-error" role="alert">
-            {props.error}
-          </p>
-        )}
-
-        <button className="link" onClick={() => setPasting((v) => !v)} aria-expanded={pasting}>
-          {pasting ? 'Hide paste box' : 'No file? Paste your bank alerts or CSV text instead'}
-        </button>
-        {pasting && (
-          <div className="paste">
-            <label htmlFor="paste-box" className="sr-only">
-              Bank alerts or CSV text
-            </label>
-            <textarea
-              id="paste-box"
-              rows={6}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={'Acct: ****1234 Amt: NGN20,000.00 DR Desc: NIP TRANSFER TO ADA Date: 02-Jun-2026\n\nAcct: ****1234 Amt: NGN26.88 DR Desc: NIP CHARGE + VAT Date: 02-Jun-2026'}
+            <p className="private">
+              {Icon.lock}
+              Read in this browser. Your statement is never uploaded.
+            </p>
+            <input
+              ref={input}
+              type="file"
+              accept=".pdf,.csv,.tsv,.txt,application/pdf,text/csv,text/plain"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) props.openFile(file)
+                e.target.value = ''
+              }}
             />
-            <button className="btn btn-primary" onClick={() => props.openText(text)} disabled={!text.trim()}>
-              Check these
-            </button>
-            <p className="hint">Alert reading is experimental. A statement file gives a fuller check.</p>
           </div>
-        )}
+
+          {props.pendingPdf && (
+            <form
+              className="notice"
+              onSubmit={(e) => {
+                e.preventDefault()
+                props.openFile(props.pendingPdf!.file, password)
+              }}
+            >
+              <label htmlFor="pdf-password">
+                {props.pendingPdf.wrong ? 'That password did not open it. Try again.' : 'This PDF is locked. Enter the password your bank gave you.'}
+              </label>
+              <div className="row">
+                <input id="pdf-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+                <button className="btn btn-primary" type="submit">
+                  Open
+                </button>
+                <button className="btn" type="button" onClick={props.cancelPdf}>
+                  Cancel
+                </button>
+              </div>
+              <p className="hint">The password is used in this browser only to open the file.</p>
+            </form>
+          )}
+
+          {props.error && (
+            <p className="notice notice-error" role="alert">
+              {props.error}
+            </p>
+          )}
+
+          <button className="link" onClick={() => setPasting((v) => !v)} aria-expanded={pasting}>
+            {pasting ? 'Hide paste box' : 'No file? Paste your bank alerts or CSV text instead'}
+          </button>
+          {pasting && (
+            <div className="paste">
+              <label htmlFor="paste-box" className="sr-only">
+                Bank alerts or CSV text
+              </label>
+              <textarea
+                id="paste-box"
+                rows={6}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={'Acct: ****1234 Amt: NGN20,000.00 DR Desc: NIP TRANSFER TO ADA Date: 02-Jun-2026\n\nAcct: ****1234 Amt: NGN26.88 DR Desc: NIP CHARGE + VAT Date: 02-Jun-2026'}
+              />
+              <button className="btn btn-primary" onClick={() => props.openText(text)} disabled={!text.trim()}>
+                Check these
+              </button>
+              <p className="hint">Alert reading is experimental. A statement file gives a fuller check.</p>
+            </div>
+          )}
+        </div>
       </section>
 
-      <section className="facts" aria-label="Rules that changed in 2026">
-        <h2>Three rules that changed in 2026</h2>
-        <ul>
-          <li>
+      <section className="chapter" id="why">
+        <header className="chapter-head reveal">
+          <span className="chapter-n">02</span>
+          <h2>Why check at all</h2>
+        </header>
+        <div className="pairs">
+          <div className="pair reveal">
+            <figure className="photo" style={{ '--r': '-3deg' } as CSSProperties}>
+              <Pin />
+              <div className="photo-in">
+                <Danfo title="A yellow danfo bus" />
+              </div>
+            </figure>
+            <div className="note pair-text" style={{ '--r': '1.2deg' } as CSSProperties}>
+              <Pin />
+              <h3>The small money adds up</h3>
+              <p>₦10 here, ₦53.75 there. Nobody reads a statement line by line, so it stays gone. You would not let a conductor keep your change.</p>
+            </div>
+          </div>
+          <div className="pair pair-flip reveal">
+            <figure className="photo" style={{ '--r': '2.4deg' } as CSSProperties}>
+              <Pin />
+              <div className="photo-in photo-teal">
+                <CalendarPage title="A calendar page showing 1 May 2026" />
+              </div>
+            </figure>
+            <div className="note pair-text" style={{ '--r': '-1.4deg' } as CSSProperties}>
+              <Pin />
+              <h3>1 May 2026</h3>
+              <p>The Central Bank cut what banks may charge. Your statement shows whether the charges on your account followed.</p>
+            </div>
+          </div>
+          <div className="pair reveal">
+            <figure className="photo" style={{ '--r': '-2deg' } as CSSProperties}>
+              <Pin />
+              <div className="photo-in">
+                <CoinStack title="Stacks of coins" />
+              </div>
+            </figure>
+            <div className="note pair-text" style={{ '--r': '1deg' } as CSSProperties}>
+              <Pin />
+              <h3>Ask, and banks refund</h3>
+              <p>In 2015 alone, complaints to the CBN made banks refund over ₦6.2 billion. A complaint that names the rule is harder to wave away.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="chapter" id="how">
+        <header className="chapter-head reveal">
+          <span className="chapter-n">03</span>
+          <h2>How it reads your statement</h2>
+        </header>
+        <div className="note how-card reveal">
+          <Pin color="red" />
+          <Exploded step={step} setStep={setStep} />
+        </div>
+      </section>
+
+      <section className="chapter" id="rules">
+        <header className="chapter-head reveal">
+          <span className="chapter-n">04</span>
+          <h2>Three rules that changed</h2>
+        </header>
+        <div className="torn-row">
+          <article className="torn reveal" style={{ '--r': '-2.2deg' } as CSSProperties}>
+            <span className="torn-tab">
+              <Pin color="red" />1 May 2026
+            </span>
             <strong>₦0</strong>
-            <span>to send ₦5,000 or less to another bank, since 1 May.</span>
+            <p>to send ₦5,000 or less to another bank.</p>
             <cite>CBN Guide 2026, 7.2.2</cite>
-          </li>
-          <li>
+          </article>
+          <article className="torn reveal" style={{ '--r': '1.6deg' } as CSSProperties}>
+            <span className="torn-tab">
+              <Pin color="red" />1 May 2026
+            </span>
             <strong>₦0</strong>
-            <span>card maintenance on naira cards, since 1 May.</span>
+            <p>card maintenance on naira cards.</p>
             <cite>CBN Guide 2026, 8.2.2</cite>
-          </li>
-          <li>
+          </article>
+          <article className="torn reveal" style={{ '--r': '-1deg' } as CSSProperties}>
+            <span className="torn-tab">
+              <Pin color="red" />1 Jan 2026
+            </span>
             <strong>₦50</strong>
-            <span>stamp duty is paid by the sender, and only from ₦10,000, since 1 January.</span>
+            <p>stamp duty is paid by the sender, and only from ₦10,000.</p>
             <cite>Nigeria Tax Act 2025</cite>
-          </li>
-        </ul>
+          </article>
+          <figure className="torn-book reveal" aria-hidden="true">
+            <RuleBook />
+          </figure>
+        </div>
+        <div className="closing reveal">
+          <p>That is the whole case. Now check yours.</p>
+          <button className="btn btn-primary" onClick={() => go('start')}>
+            Check my statement {Icon.arrow}
+          </button>
+        </div>
       </section>
     </main>
   )
+}
+
+/** Coins fly into the total the first time the ticket shows. */
+function CoinBurst({ count }: { count: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const coins = useRef(
+    Array.from({ length: Math.min(40, 10 + count * 4) }, (_, i) => ({
+      angle: (i * 2.399) % (Math.PI * 2),
+      distance: 0.55 + ((i * 7) % 10) / 22,
+      delay: ((i * 3) % 10) / 22,
+      size: 3 + ((i * 5) % 4),
+    })),
+  )
+  useCanvasLoop(canvas, (ctx, w, h, _dt, t) => {
+    ctx.clearRect(0, 0, w, h)
+    if (t === 0 || t > 1.9) return
+    const cx = w * 0.36
+    const cy = h * 0.35
+    for (const c of coins.current) {
+      const k = Math.max(0, Math.min(1, (t - c.delay) / 0.95))
+      if (k <= 0 || k >= 1) continue
+      const ease = 1 - Math.pow(1 - k, 3)
+      const reach = Math.max(w, h) * c.distance * (1 - ease)
+      const x = cx + Math.cos(c.angle) * reach
+      const y = cy + Math.sin(c.angle) * reach * 0.7
+      ctx.globalAlpha = Math.min(1, (1 - k) * 3)
+      ctx.fillStyle = '#ffc72c'
+      ctx.strokeStyle = '#171512'
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      ctx.arc(x, y, c.size, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+  })
+  return <canvas ref={canvas} className="burst" aria-hidden="true" />
 }
 
 function Result(props: {
@@ -367,7 +544,9 @@ function Result(props: {
   return (
     <main className="result">
       <aside className="ticket-col">
-        <article className="paper ticket" aria-label="Charge check summary">
+        <article className="ticket" aria-label="Charge check summary">
+          <Pin color="red" />
+          {!clean && <CoinBurst count={s.flaggedCount} />}
           <header className="ticket-head">
             <span>MyChange charge check</span>
             <span>{formatDate(todayIso())}</span>
@@ -451,7 +630,7 @@ function Result(props: {
         </label>
       </aside>
 
-      <section className="list-col" aria-label="Charges found">
+      <section className="list-col" id="charges" aria-label="Charges found">
         <div className="chips" role="tablist" aria-label="Filter charges">
           {(
             [
@@ -545,7 +724,19 @@ function Result(props: {
           </ul>
         )}
 
-        <div ref={letterRef}>{showLetter && <Letter result={result} hide={hide} />}</div>
+        <div ref={letterRef} id="letter">
+          {showLetter ? (
+            <Letter result={result} hide={hide} />
+          ) : (
+            (s.flaggedCount > 0 || s.askCount > 0) && (
+              <button className="letter-tease" onClick={() => setShowLetter(true)}>
+                <Pin />
+                <strong>Next: the complaint letter</strong>
+                <span>Drafted from the charges above, with the rule cited for each.</span>
+              </button>
+            )
+          )}
+        </div>
       </section>
     </main>
   )
@@ -577,7 +768,8 @@ function Letter({ result, hide }: { result: AuditResult; hide: boolean }) {
   }
 
   return (
-    <section className="paper letter" aria-label="Complaint letter">
+    <section className="note letter" aria-label="Complaint letter">
+      <Pin />
       <h2>Your complaint letter</h2>
       <p className="letter-steps">
         Send it to your bank first and ask for a tracking number. If the bank does not resolve it, forward the same letter and the tracking number to the
